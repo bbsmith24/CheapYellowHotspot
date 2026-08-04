@@ -1,0 +1,105 @@
+#include "Config.h"
+#include <SD.h>
+
+// AP credentials, seeded with defaults. A /config.ini [wifi] section on the SD
+// card overrides these at boot (see LoadConfigFromSD).
+char AP_SSID[CFG_STR_LEN]     = "YamuraLog";
+char AP_PASSWORD[CFG_STR_LEN] = "PeteAron";
+long UTC_OFFSET_SECONDS       = 0;
+
+static void copyVal(char* dest, size_t destLen, const String& val)
+{
+    strncpy(dest, val.c_str(), destLen - 1);
+    dest[destLen - 1] = '\0';
+}
+
+// Apply one trimmed, non-comment line. 'section' is the current [section] name
+// (lowercased); it is updated in place when the line is a section header.
+static void ApplyConfigLine(const String& line, char* section, size_t sectionLen)
+{
+    if (line.length() == 0 || line[0] == '#' || line[0] == ';')
+    {
+        return;
+    }
+
+    if (line[0] == '[' && line.endsWith("]"))
+    {
+        String s = line.substring(1, line.length() - 1);
+        s.trim();
+        s.toLowerCase();
+        strncpy(section, s.c_str(), sectionLen - 1);
+        section[sectionLen - 1] = '\0';
+        return;
+    }
+
+    int eq = line.indexOf('=');
+    if (eq <= 0)
+    {
+        return;
+    }
+    String key = line.substring(0, eq);
+    String val = line.substring(eq + 1);
+    key.trim();
+    key.toLowerCase();
+    val.trim();
+
+    if (strcmp(section, "wifi") == 0)
+    {
+        if (key == "ssid")          copyVal(AP_SSID, CFG_STR_LEN, val);
+        else if (key == "password") copyVal(AP_PASSWORD, CFG_STR_LEN, val);
+    }
+    else if (strcmp(section, "time") == 0)
+    {
+        // utc_offset is in hours (may be fractional, e.g. 5.5); store as seconds
+        if (key == "utc_offset") UTC_OFFSET_SECONDS = (long)(val.toFloat() * 3600.0);
+    }
+    // Other sections (e.g. [ftp], [drivers]) are ignored here.
+}
+
+bool LoadConfigFromSD(const char* path)
+{
+    if (!path || !SD.exists(path))
+    {
+        Serial.print("Config: no ");
+        Serial.print(path ? path : "(null)");
+        Serial.println(" - using default AP credentials");
+        return false;
+    }
+
+    File f = SD.open(path, FILE_READ);
+    if (!f)
+    {
+        Serial.print("Config: could not open ");
+        Serial.println(path);
+        return false;
+    }
+
+    char section[16] = "";
+    String line;
+    bool eof = false;
+    while (!eof)
+    {
+        int c = f.read();
+        if (c < 0) eof = true;
+        if (c == '\n' || eof)
+        {
+            line.trim();
+            ApplyConfigLine(line, section, sizeof(section));
+            line = "";
+        }
+        else if (c != '\r')
+        {
+            line += (char)c;
+        }
+    }
+    f.close();
+
+    Serial.print("Config: loaded ");
+    Serial.print(path);
+    Serial.print(" (AP SSID=");
+    Serial.print(AP_SSID);
+    Serial.print(", UTC offset=");
+    Serial.print(UTC_OFFSET_SECONDS / 3600.0);
+    Serial.println("h)");
+    return true;
+}

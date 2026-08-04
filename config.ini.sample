@@ -1,0 +1,19 @@
+# Cheap Yellow Hotspot configuration.
+#
+# Copy this file to the SD card as /config.ini (top level). If present, the
+# [wifi] fields override the compiled-in access-point credentials at boot.
+# This is the same format the YamuraLog logger uses, so one file can configure
+# both devices - the logger connects to the AP this device broadcasts.
+#
+# The AP password must be at least 8 characters (ESP32 softAP requirement).
+# Lines starting with '#' or ';' are comments.
+
+[wifi]
+ssid=YamuraLog
+password=PeteAron
+
+# RTC holds local time; the NTP server serves UTC. Set utc_offset to your local
+# offset from UTC in hours (local = UTC + offset). Examples: EDT -4, PST -8,
+# CET 1, IST 5.5. Default 0 means the RTC is already UTC.
+[time]
+utc_offset=-4
