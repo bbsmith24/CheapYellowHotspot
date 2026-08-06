@@ -15,8 +15,8 @@
 #include <esp_netif.h>
 #include "RTClib.h"              // RTC library for ESP32, provides time for NTP server
 
-#define DEBUG_VERBOSE
-#define DEBUG_EXTRA_VERBOSE
+//#define DEBUG_VERBOSE
+//#define DEBUG_EXTRA_VERBOSE
 
 // SD card chip-select pin. The SD reader shares the TFT SPI bus (SCLK 18,
 // MOSI 23, MISO 19); only its CS differs. VERIFY this for your module - 5 is the
@@ -34,7 +34,13 @@
 // (192.168.4.1) to read the time this device serves from its RTC.
 #define NTP_PORT 123
 
-char outStr[128];
+// A station that sends no frames for this many seconds is deauthed by the AP so
+// the station list clears when a device leaves without a graceful disconnect.
+// Long enough that normal background traffic keeps genuinely-present idle
+// devices associated; a wrongly-dropped device just re-associates. Range 3..3600.
+#define AP_INACTIVE_SEC 300
+
+char outStr[256];
 TFT_eSPI tftDisplay = TFT_eSPI();
 int fontHeight = 0;
 int fontWidth = 0;
@@ -45,3 +51,8 @@ int textPosition[2] = {5, 0};
 RTC_PCF8563 rtc;
 bool rtcOk = false;  // true once the RTC is found; time display is skipped if false
 WiFiUDP ntpUDP;      // NTP server socket (UDP port 123)
+volatile bool stationListChanged = false;  // set by WiFi event -> refresh display now
+//
+// NTP epoch starts 1900-01-01; Unix epoch starts 1970-01-01.
+//
+static const uint32_t NTP_UNIX_OFFSET = 2208988800UL;

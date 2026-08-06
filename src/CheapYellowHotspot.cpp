@@ -33,6 +33,7 @@ void SetFont(int fontSize);
 void RotateDisplay(int orientation);
 void PrintStations();
 void HandleNTP();
+void OnWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info);
 //
 //
 //
@@ -40,6 +41,7 @@ void setup()
 {
   // Serial output
   Serial.begin(115200);
+  #ifdef DEBUG_VERBOSE
   delay(1000);
   Serial.println("Yamura Motors LLC ESP32 Hotspot");
   // set up tft display
@@ -59,62 +61,111 @@ void setup()
   Serial.println(TFT_RST);
   /**/
   Serial.println("\nTFT display init");
+  #endif
   tftDisplay.init();
+  #ifdef DEBUG_VERBOSE
   Serial.println("\nTFT invert display colors");
+  #endif
   //tftDisplay.invertDisplay(true);  
   // 0 portrait pins down
   // 1 landscape pins right
   // 2 portrait pins up
   // 3 landscape pins left
+  #ifdef DEBUG_VERBOSE
   Serial.println("\nTFT rotate display");
+  #endif
   RotateDisplay(3);  
   displayWidth = tftDisplay.width();
   displayHeight = tftDisplay.height();
+  #ifdef DEBUG_VERBOSE
   Serial.print("\nTFT screen size ");
   Serial.print(displayWidth);
   Serial.print("x");
   Serial.print(displayHeight);
+  #endif
   textPosition[0] = 5;
   textPosition[1] = 0;
+  #ifdef DEBUG_VERBOSE
   Serial.println("\nFill black");
+  #endif
   tftDisplay.fillScreen(TFT_BLACK);
   YamuraBanner();
   SetFont(9);
   tftDisplay.setTextColor(TFT_WHITE, TFT_BLACK);
   tftDisplay.drawString("Cheap Yellow Hotspot", textPosition[0], textPosition[1], GFXFF);
   textPosition[1] += fontHeight;
-  /**/
-  Serial.begin(115200);
-  Serial.println();
-
   // Load AP credentials from /config.ini on the SD card if present, overriding
   // the compiled defaults.
    if (SD.begin(SD_CS)) 
   {
+    #ifdef DEBUG_VERBOSE
     Serial.println("SD card initialized");
+    #endif
     LoadConfigFromSD("/config.ini");
   }
   else 
   {
+    #ifdef DEBUG_VERBOSE
     Serial.println("SD card init failed - using default AP credentials");
+    #endif
   }
- 
+  #ifdef DEBUG_VERBOSE
   Serial.println("Configuring WiFi access point...");
+  #endif
 
   // You can remove the password parameter if you want the AP to be open.
   // a valid password must have more than 7 characters
-  if (!WiFi.softAP(AP_SSID, AP_PASSWORD)) 
+  WiFi.onEvent(OnWiFiEvent);  // station connect/disconnect -> instant list refresh
+  if (!WiFi.softAP(AP_SSID, AP_PASSWORD))
   {
     log_e("Soft AP creation failed.");
     while (1);
   }
+
+  // Deauth stations that go silent (out of range / powered off) after this long
+  // so the station list clears even without a graceful disconnect.
+  esp_wifi_set_inactive_time(WIFI_IF_AP, AP_INACTIVE_SEC);
+
+  // Reserve 192.168.4.2 for a fixed-IP FTP server by starting the DHCP pool at
+  // .3. softAP already started the DHCP server (default .2 start), so stop it,
+  // set the lease range, and restart. Give the FTP server a static 192.168.4.2
+  // on its own WiFi settings; loggers/phones get .3 and up.
+  esp_netif_t* apNetif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+  if (apNetif)
+  {
+    // The pool range must be <= DHCPS_MAX_LEASE (100) or the option is rejected
+    // and the default .2 start silently remains. .3-.100 is plenty (only 8
+    // concurrent leases are tracked anyway).
+    dhcps_lease_t lease;
+    lease.enable = true;
+    lease.start_ip.addr = (uint32_t)IPAddress(192, 168, 4, 3);
+    lease.end_ip.addr   = (uint32_t)IPAddress(192, 168, 4, 100);
+    esp_err_t eStop = esp_netif_dhcps_stop(apNetif);
+    esp_err_t eOpt  = esp_netif_dhcps_option(apNetif, ESP_NETIF_OP_SET,
+                                             ESP_NETIF_REQUESTED_IP_ADDRESS,
+                                             &lease, sizeof(lease));
+    esp_err_t eStart = esp_netif_dhcps_start(apNetif);
+    Serial.printf("DHCP pool .3-.100 (.2 reserved): stop=%d option=%d start=%d\n",
+                  eStop, eOpt, eStart);
+  }
+  else
+  {
+    Serial.println("DHCP: AP netif not found - pool unchanged");
+  }
+
   IPAddress myIP = WiFi.softAPIP();
+  #ifdef DEBUG_VERBOSE
   Serial.print("AP IP address: ");
   Serial.println(myIP);
   Serial.print("Credentials ");
   Serial.print(AP_SSID);
   Serial.print(" ");
   Serial.println(AP_PASSWORD);
+  #endif
+  
+  sprintf(outStr, "SSID %s PASS %s", AP_SSID, AP_PASSWORD);
+  tftDisplay.drawString(outStr, textPosition[0], textPosition[1], GFXFF);
+  textPosition[1] += fontHeight;
 
   // Start I2C on the CYD expansion pins BEFORE rtc.begin(). Otherwise RTClib's
   // internal Wire.begin() uses the ESP32 default SDA=21 (the backlight) - which
@@ -127,7 +178,9 @@ void setup()
   rtcOk = rtc.begin();
   if (!rtcOk)
   {
+    #ifdef DEBUG_VERBOSE
     Serial.println("Couldn't find RTC - continuing without clock");
+    #endif
   }
   else
   {
@@ -137,22 +190,28 @@ void setup()
       // build time (compile time - may be a little stale, refine via a client
       // or NTP later). Only done when the time was lost, so normal reboots do
       // not reset the running clock.
-      Serial.println("RTC not initialized - setting to build time");
+      #ifdef DEBUG_VERBOSE
+      Serial.println("RTC lost power/not initialized - setting to build time");
+      #endif
       rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
     }
     else
     {
+      #ifdef DEBUG_VERBOSE
       Serial.println("RTC OK");
+      #endif
     }
     rtc.start();
   }
 
   // Start the NTP server so AP clients can sync time from this device.
   ntpUDP.begin(NTP_PORT);
+  #ifdef DEBUG_VERBOSE
   Serial.print("NTP server listening on ");
   Serial.print(WiFi.softAPIP());
   Serial.print(" port ");
   Serial.println(NTP_PORT);
+  #endif
 }
 //
 //
@@ -160,16 +219,39 @@ void setup()
 void loop()
 {
   HandleNTP();  // answer NTP requests promptly, every loop
-  if(millis() - lastUpdate > 1000)
+  // Refresh once a second, or immediately when a station connects/disconnects.
+  if(stationListChanged || millis() - lastUpdate > 1000)
   {
+    stationListChanged = false;
     lastUpdate = millis();
     PrintStations();
   }
 }
 //
-// NTP epoch starts 1900-01-01; Unix epoch starts 1970-01-01.
+// WiFi AP event handler. Runs in the WiFi task, so it only flags the main loop
+// to refresh (no TFT access here). Fires on graceful connect/disconnect and on
+// the inactivity-timeout deauth of a station that left silently.
 //
-static const uint32_t NTP_UNIX_OFFSET = 2208988800UL;
+void OnWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info)
+{
+  switch (event)
+  {
+    case ARDUINO_EVENT_WIFI_AP_STACONNECTED:
+      #ifdef DEBUG_VERBOSE
+      Serial.println("AP station connected");
+      #endif
+      stationListChanged = true;
+      break;
+    case ARDUINO_EVENT_WIFI_AP_STADISCONNECTED:
+      #ifdef DEBUG_VERBOSE
+      Serial.println("AP station disconnected");
+      #endif
+      stationListChanged = true;
+      break;
+    default:
+      break;
+  }
+}
 //
 // write a 32-bit seconds value as an NTP 64-bit timestamp (seconds + fraction),
 // big-endian, fraction left zero (RTC resolution is 1 second)
@@ -193,11 +275,20 @@ void HandleNTP()
   {
     return;
   }
-
+  #ifdef DEBUG_VERBOSE
+  Serial.print("NTP request ");
+  Serial.print(size);
+  Serial.println(" bytes");
+  #endif
   uint8_t buf[48];
   int n = ntpUDP.read(buf, sizeof(buf));
   if (n < 48)
   {
+    #ifdef DEBUG_VERBOSE
+    Serial.print("Invalid NTP request ");
+    Serial.print(n);
+    Serial.println(" bytes (should be 48)- return");
+    #endif
     return;  // not a valid NTP request
   }
 
@@ -213,7 +304,11 @@ void HandleNTP()
     long utcUnix = (long)rtc.now().unixtime() - UTC_OFFSET_SECONDS;
     ntpSeconds += (uint32_t)utcUnix;
   }
-
+  #ifdef DEBUG_VERBOSE
+  Serial.print("NTP seconds ");
+  Serial.println(ntpSeconds);
+  #endif  
+  
   memset(buf, 0, sizeof(buf));
   buf[0] = 0x24;   // LI=0, VN=4, Mode=4 (server)
   buf[1] = 1;      // stratum 1 (primary reference - we have an RTC)
@@ -275,9 +370,11 @@ void RotateDisplay(int orientation)
   tftDisplay.setRotation(orientation == 0 ? 1 : 3);
   tftDisplay.fillScreen(TFT_BLACK);
 }
+//
+//
+//
 void PrintStations()
 {
-  char outStr[256];
   if (rtcOk)
   {
     DateTime now = rtc.now();
@@ -293,11 +390,15 @@ void PrintStations()
   // pair the MAC-level station list with the DHCP-assigned IP addresses
   tcpip_adapter_sta_list_t adapterList;
   tcpip_adapter_get_sta_list(&stationList, &adapterList);
+  #ifdef DEBUG_VERBOSE
   Serial.print(stationList.num);
   Serial.println(" connected stations");
+  #endif
   int initialDisplayY = textPosition[1];
   tftDisplay.setTextColor(TFT_WHITE, TFT_BLACK);
+  #ifdef DEBUG_VERBOSE
   Serial.println(outStr);
+  #endif
   tftDisplay.drawString(outStr, textPosition[0], textPosition[1], GFXFF);
   textPosition[1] += fontHeight;
 
@@ -307,16 +408,28 @@ void PrintStations()
     {
 
       wifi_sta_info_t station = stationList.sta[i];
-      IPAddress ip(adapterList.sta[i].ip.addr);
-      sprintf(outStr, "IP %s %ddBm", ip.toString().c_str(),
-        (int)station.rssi
-      );
+      uint32_t ipAddr = adapterList.sta[i].ip.addr;
+      if (ipAddr == 0)
+      {
+        // No DHCP lease -> a statically-configured device (e.g. the fixed-IP
+        // FTP server on 192.168.4.2); DHCP can't report its address.
+        sprintf(outStr, "IP 192.168.4.2 (static) %ddBm               ", (int)station.rssi);
+      }
+      else
+      {
+        IPAddress ip(ipAddr);
+        sprintf(outStr, "IP %s %ddBm                    ", ip.toString().c_str(),
+          (int)station.rssi
+        );
+      }
+      #ifdef DEBUG_VERBOSE
+      Serial.println(outStr);
+      #endif
     }
     else
     {
       sprintf(outStr, " -                                                   ");
     }
-    Serial.println(outStr);
     tftDisplay.drawString(outStr, textPosition[0], textPosition[1], GFXFF);
     textPosition[1] += fontHeight;
   }
