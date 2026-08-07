@@ -122,6 +122,10 @@ void setup()
     while (1);
   }
 
+  // Keep the AP radio fully active (no modem sleep) so it forwards sustained
+  // client-to-client transfers (e.g. logger -> FTP host) more reliably.
+  WiFi.setSleep(false);
+
   // Deauth stations that go silent (out of range / powered off) after this long
   // so the station list clears even without a graceful disconnect.
   esp_wifi_set_inactive_time(WIFI_IF_AP, AP_INACTIVE_SEC);
