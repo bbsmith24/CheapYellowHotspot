@@ -15,7 +15,12 @@
 //   password=PeteAron
 //
 //   [time]
-//   utc_offset=-4      ; local = UTC + offset, in hours (e.g. EDT = -4, IST = 5.5)
+//   utc_offset=-4          ; local = UTC + offset, in hours (e.g. EDT = -4, IST = 5.5)
+//   ntp_server=pool.ntp.org
+//
+//   [station]              ; upstream internet WiFi, used only to set a lost RTC
+//   ssid=HomeNetwork
+//   password=hunter2
 //
 // Sections/keys are case-insensitive; lines starting with '#' or ';' are
 // comments. Other sections (e.g. [ftp], [drivers]) are ignored here.
@@ -28,6 +33,12 @@ extern char AP_PASSWORD[CFG_STR_LEN];
 // Offset of the RTC's local time from UTC, in SECONDS (local = UTC + offset).
 // The NTP server subtracts this to serve UTC. Default 0 (RTC already UTC).
 extern long UTC_OFFSET_SECONDS;
+
+// Upstream (internet) WiFi + NTP server, used ONLY to set the RTC when it has
+// lost its time. Leave STA_SSID empty to skip the sync (falls back to build time).
+extern char STA_SSID[CFG_STR_LEN];
+extern char STA_PASSWORD[CFG_STR_LEN];
+extern char NTP_SERVER_HOST[CFG_STR_LEN];
 
 // Load /config.ini (or another path) from the SD card, overriding the AP
 // credentials above. Must be called after SD.begin(). Returns true if the file

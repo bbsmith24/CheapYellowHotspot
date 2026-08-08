@@ -24,11 +24,26 @@ compiled defaults at boot:
 ```ini
 [wifi]
 ssid=YamuraLog
-password=PeteAron        ; AP password, min 8 chars
+password=PeteAron         ; AP password, min 8 chars
 
 [time]
-utc_offset=-4            ; local = UTC + offset (hours); NTP is served as UTC
+utc_offset=-4             ; local = UTC + offset (hours); NTP is served as UTC
+ntp_server=pool.ntp.org   ; used for the RTC bootstrap below
+
+[station]                 ; optional upstream WiFi, only to set a lost RTC
+ssid=HomeNetwork
+password=hunter2
 ```
+
+### RTC time bootstrap
+
+The RTC keeps time on its own backup battery. But when it has **lost its time**
+(fresh module, dead battery), the device sets it at boot: if a `[station]`
+network is configured, it briefly joins that internet WiFi, gets the time from
+`ntp_server`, sets the RTC to local time (using `utc_offset`), then comes up as
+the access point — **no reboot**. If no station network is set or the sync
+fails, it falls back to the firmware build time. Once the RTC is holding time,
+this step is skipped on subsequent boots.
 
 ## Networking / fixed IP for the FTP-server host
 

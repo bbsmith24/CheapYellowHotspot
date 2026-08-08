@@ -17,3 +17,13 @@ password=PeteAron
 # CET 1, IST 5.5. Default 0 means the RTC is already UTC.
 [time]
 utc_offset=-4
+ntp_server=pool.ntp.org
+
+# Upstream internet WiFi, used ONLY to set the RTC when it has lost its time
+# (fresh module / dead backup battery). At boot, if the RTC isn't set, the device
+# briefly joins this network, gets the time from ntp_server above, sets the RTC,
+# then comes up as the access point. Leave ssid blank to skip (falls back to the
+# firmware build time). Not needed once the RTC keeps time on its backup battery.
+[station]
+ssid=
+password=

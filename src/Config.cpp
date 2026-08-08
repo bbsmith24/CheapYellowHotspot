@@ -7,6 +7,10 @@ char AP_SSID[CFG_STR_LEN]     = "YamuraLog";
 char AP_PASSWORD[CFG_STR_LEN] = "PeteAron";
 long UTC_OFFSET_SECONDS       = 0;
 
+char STA_SSID[CFG_STR_LEN]        = "";
+char STA_PASSWORD[CFG_STR_LEN]    = "";
+char NTP_SERVER_HOST[CFG_STR_LEN] = "pool.ntp.org";
+
 static void copyVal(char* dest, size_t destLen, const String& val)
 {
     strncpy(dest, val.c_str(), destLen - 1);
@@ -51,7 +55,13 @@ static void ApplyConfigLine(const String& line, char* section, size_t sectionLen
     else if (strcmp(section, "time") == 0)
     {
         // utc_offset is in hours (may be fractional, e.g. 5.5); store as seconds
-        if (key == "utc_offset") UTC_OFFSET_SECONDS = (long)(val.toFloat() * 3600.0);
+        if (key == "utc_offset")       UTC_OFFSET_SECONDS = (long)(val.toFloat() * 3600.0);
+        else if (key == "ntp_server")  copyVal(NTP_SERVER_HOST, CFG_STR_LEN, val);
+    }
+    else if (strcmp(section, "station") == 0)
+    {
+        if (key == "ssid")          copyVal(STA_SSID, CFG_STR_LEN, val);
+        else if (key == "password") copyVal(STA_PASSWORD, CFG_STR_LEN, val);
     }
     // Other sections (e.g. [ftp], [drivers]) are ignored here.
 }

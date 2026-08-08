@@ -34,6 +34,7 @@ void RotateDisplay(int orientation);
 void PrintStations();
 void HandleNTP();
 void OnWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info);
+bool SyncRtcFromNtp(int y);
 //
 //
 //
@@ -92,8 +93,8 @@ void setup()
   YamuraBanner();
   SetFont(9);
   tftDisplay.setTextColor(TFT_WHITE, TFT_BLACK);
-  tftDisplay.drawString("Cheap Yellow Hotspot", textPosition[0], textPosition[1], GFXFF);
-  textPosition[1] += fontHeight;
+  //tftDisplay.drawString("Yamura CYH+", textPosition[0], textPosition[1], GFXFF);
+  //textPosition[1] += fontHeight;
   // Load AP credentials from /config.ini on the SD card if present, overriding
   // the compiled defaults.
    if (SD.begin(SD_CS)) 
@@ -109,6 +110,48 @@ void setup()
     Serial.println("SD card init failed - using default AP credentials");
     #endif
   }
+  // ---- RTC init (before the AP, so we can briefly use station mode to sync) ----
+  // Start I2C on the CYD expansion pins BEFORE rtc.begin() - otherwise RTClib's
+  // internal Wire.begin() uses the ESP32 default SDA=21 (the backlight, which
+  // dims) and SCL=22, missing the RTC on 22/27.
+  Wire.begin(I2C_SDA, I2C_SCL);
+
+  // RTC is optional - a missing/failed RTC must not halt the device.
+  rtcOk = rtc.begin();
+  if (!rtcOk)
+  {
+    #ifdef DEBUG_VERBOSE
+    Serial.println("Couldn't find RTC - continuing without clock");
+    #endif
+    tftDisplay.drawString("Couldn't find RTC - continuing without clock", textPosition[0], textPosition[1], GFXFF);
+    textPosition[1] += fontHeight;
+
+  }
+  else
+  {
+    if (rtc.lostPower())
+    {
+      // RTC lost its time (fresh module / dead battery). Try to get real time
+      // from an internet NTP server over the [station] WiFi; fall back to the
+      // firmware build time if that isn't available/configured.
+      Serial.println("RTC lost power - setting time");
+      if (!SyncRtcFromNtp(textPosition[1]))
+      {
+        Serial.println("Time sync unavailable - using build time");
+        rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
+        tftDisplay.drawString("Time sync unavailable - using build time", textPosition[0], textPosition[1], GFXFF);
+        textPosition[1] += fontHeight;
+      }
+    }
+    else
+    {
+      #ifdef DEBUG_VERBOSE
+      Serial.println("RTC OK");
+      #endif
+    }
+    rtc.start();
+  }
+
   #ifdef DEBUG_VERBOSE
   Serial.println("Configuring WiFi access point...");
   #endif
@@ -171,43 +214,6 @@ void setup()
   tftDisplay.drawString(outStr, textPosition[0], textPosition[1], GFXFF);
   textPosition[1] += fontHeight;
 
-  // Start I2C on the CYD expansion pins BEFORE rtc.begin(). Otherwise RTClib's
-  // internal Wire.begin() uses the ESP32 default SDA=21 (the backlight) - which
-  // dims the display - and SCL=22, missing the RTC wired to 22/27. Doing it here
-  // first means rtc.begin()'s own Wire.begin() is a no-op (bus already up).
-  Wire.begin(I2C_SDA, I2C_SCL);
-
-  // RTC is optional - the hotspot's main job is the AP, so a missing/failed RTC
-  // must not halt the device. Log it and carry on without a clock.
-  rtcOk = rtc.begin();
-  if (!rtcOk)
-  {
-    #ifdef DEBUG_VERBOSE
-    Serial.println("Couldn't find RTC - continuing without clock");
-    #endif
-  }
-  else
-  {
-    if (rtc.lostPower())
-    {
-      // Fresh module / dead backup battery: seed the clock from the firmware
-      // build time (compile time - may be a little stale, refine via a client
-      // or NTP later). Only done when the time was lost, so normal reboots do
-      // not reset the running clock.
-      #ifdef DEBUG_VERBOSE
-      Serial.println("RTC lost power/not initialized - setting to build time");
-      #endif
-      rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
-    }
-    else
-    {
-      #ifdef DEBUG_VERBOSE
-      Serial.println("RTC OK");
-      #endif
-    }
-    rtc.start();
-  }
-
   // Start the NTP server so AP clients can sync time from this device.
   ntpUDP.begin(NTP_PORT);
   #ifdef DEBUG_VERBOSE
@@ -216,6 +222,7 @@ void setup()
   Serial.print(" port ");
   Serial.println(NTP_PORT);
   #endif
+  delay(2000);
 }
 //
 //
@@ -329,6 +336,87 @@ void HandleNTP()
   ntpUDP.write(buf, sizeof(buf));
   ntpUDP.endPacket();
 }
+//
+// One-time RTC time bootstrap: join the upstream [station] WiFi, get UTC from an
+// internet NTP server, and set the RTC to LOCAL time (RTC holds local, so pass
+// UTC_OFFSET_SECONDS as the SNTP offset). Called only when the RTC lost its time,
+// before the AP comes up. Draws a one-line status at y. Returns true if set.
+//
+bool SyncRtcFromNtp(int y)
+{
+  if (STA_SSID[0] == '\0')
+  {
+    Serial.println("Time sync: no [station] WiFi configured");
+    return false;
+  }
+
+  tftDisplay.fillRect(0, y, tftDisplay.width(), fontHeight + 2, TFT_BLACK);
+  tftDisplay.drawString("Time sync: WiFi...", 0, y, GFXFF);
+  Serial.print("Time sync: connecting to ");
+  Serial.println(STA_SSID);
+
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(STA_SSID, STA_PASSWORD);
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < STA_CONNECT_TIMEOUT_MS)
+  {
+    delay(250);
+  }
+
+  bool ok = false;
+  if (WiFi.status() == WL_CONNECTED)
+  {
+    Serial.print("Time sync: connected, IP ");
+    Serial.println(WiFi.localIP());
+    tftDisplay.fillRect(0, y, tftDisplay.width(), fontHeight + 2, TFT_BLACK);
+    tftDisplay.drawString("Time sync: NTP...", 0, y, GFXFF);
+    y += fontHeight;
+    // gmtOffset = local offset so getLocalTime() returns local time for the RTC.
+    configTime(UTC_OFFSET_SECONDS, 0, NTP_SERVER_HOST);
+    struct tm tm;
+    if (getLocalTime(&tm, NTP_SYNC_TIMEOUT_MS))
+    {
+      rtc.adjust(DateTime((uint16_t)(tm.tm_year + 1900), (uint8_t)(tm.tm_mon + 1),
+                          (uint8_t)tm.tm_mday, (uint8_t)tm.tm_hour,
+                          (uint8_t)tm.tm_min, (uint8_t)tm.tm_sec));
+      sprintf(outStr, "Time sync: RTC set %04d-%02d-%02d %02d:%02d:%02d local",
+              tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+              tm.tm_hour, tm.tm_min, tm.tm_sec);
+      Serial.printf(outStr);
+      tftDisplay.drawString(outStr, 0, y, GFXFF);
+      y += fontHeight;
+      ok = true;
+    }
+    else
+    {
+      Serial.println("Time sync: NTP query timed out");
+      tftDisplay.drawString("Time sync: NTP query timed out", 0, y, GFXFF);
+      y += fontHeight;
+    }
+  }
+  else
+  {
+    Serial.println("Time sync: WiFi connect failed");
+    tftDisplay.drawString("Time sync: WiFi connect failed", 0, y, GFXFF);
+    y += fontHeight;
+  }
+
+  tftDisplay.fillRect(0, y, tftDisplay.width(), fontHeight + 2, TFT_BLACK);
+  tftDisplay.drawString(ok ? "Time sync: OK" : "Time sync: failed", 0, y, GFXFF);
+  y += fontHeight;
+  delay(2000);
+  // Drop the station link and switch to AP mode for normal operation.
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_AP);
+  tftDisplay.fillScreen(TFT_BLACK);
+  YamuraBanner();
+  SetFont(9);
+  tftDisplay.setTextColor(TFT_WHITE, TFT_BLACK);  
+  return ok;
+}
+//
+//
+//
 void YamuraBanner()
 {
   tftDisplay.setTextColor(TFT_BLACK, TFT_YELLOW);
@@ -336,7 +424,7 @@ void YamuraBanner()
   int xPos = tftDisplay.width()/2;
   int yPos = tftDisplay.height() - fontHeight/2;
   tftDisplay.setTextDatum(BC_DATUM);
-  tftDisplay.drawString("Cheap Yellow Hotspot",xPos, yPos, GFXFF);    // Print the font name onto the TFT screen
+  tftDisplay.drawString("Yamura CYH+",xPos, yPos, GFXFF);    // Print the font name onto the TFT screen
   tftDisplay.setTextDatum(TL_DATUM);
 }
 //

@@ -34,6 +34,11 @@
 // (192.168.4.1) to read the time this device serves from its RTC.
 #define NTP_PORT 123
 
+// Upstream time sync (only when the RTC has lost its time): join the [station]
+// WiFi and query an NTP server, within these timeouts.
+#define STA_CONNECT_TIMEOUT_MS 15000
+#define NTP_SYNC_TIMEOUT_MS    10000
+
 // A station that sends no frames for this many seconds is deauthed by the AP so
 // the station list clears when a device leaves without a graceful disconnect.
 // Long enough that normal background traffic keeps genuinely-present idle
