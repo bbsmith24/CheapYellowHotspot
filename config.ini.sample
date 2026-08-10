@@ -27,3 +27,43 @@ ntp_server=pool.ntp.org
 [station]
 ssid=
 password=
+
+# Optional battery indicator (top-right of the TFT). It stays hidden unless
+# adc_pin is set to a real pin, because the CYD has no built-in pack-voltage
+# sense - you must wire BAT+ through a resistor divider to a free ADC1 pin
+# (32/33/34/35/36/39; use 35/36/39, they're input-only and free). ADC2 pins do
+# not work while WiFi is up. Size the divider so the pin stays under ~3.3 V at a
+# full pack: divider = (R1+R2)/R2. This build uses BAT+ -> 150K -> pin -> 100K ->
+# GND (ratio 2.5), which keeps drain to ~26 uA. Because that's a high-impedance
+# source (~60K), add a 100 nF-1 uF ceramic cap from the ADC pin to GND so the
+# ADC's sample-and-hold reads steadily.
+#
+#   full_mv/empty_mv are the WHOLE-PACK millivolts at 100% / 0%. Pick for your
+#   chemistry and cell count (this box is 4xAA):
+#     4x alkaline AA:  full_mv=6000  empty_mv=4400   (1.5 V/cell full)
+#     4x NiMH AA:      full_mv=5400  empty_mv=4400   (1.35 V/cell full)
+#     4x NiCd AA:      full_mv=5400  empty_mv=4400   (same as NiMH)
+#     4x NiZn AA:      full_mv=7200  empty_mv=5200   (1.9 -> 1.3 V per cell)
+#
+#   empty_mv note: 4400, not the ~4000 chemistry cutoff, because the stock CYD
+#   runs its 3.3 V rail from an AMS1117 LDO (~1.1 V dropout) - the board browns
+#   out when the pack sags to ~4.4 V, above a 1.0 V/cell floor. So empty_mv is
+#   set to that brownout: 0% means "about to cut out." NiZn's 1.3 V/cell floor
+#   (5200) is already above brownout, so it keeps its chemistry value. If you
+#   instead power the board through a buck converter (holds 3.3 V to a lower
+#   input), drop empty_mv toward the ~4000 chemistry floor.
+#
+#   NiZn note: a fresh 4x NiZn pack is ~7.6 V -> ~3.04 V at the pin with
+#   divider=2.5, near the ADC ceiling. For NiZn use a bigger divider, e.g.
+#   200K/100K (divider=3.0), to keep headroom.
+#
+#   Do NOT use the gauge with "1.5 V" regulated lithium AAs (TENAVOLTS, EBL 1.5V,
+#   etc.): their buck converter holds the output flat until it dies, so voltage
+#   tells you nothing - it would read ~100% right up until the pack quits.
+#
+# adc_pin=-1 (or omitted) disables the indicator.
+[battery]
+adc_pin=35
+divider=2.5
+full_mv=6000
+empty_mv=4400

@@ -11,6 +11,11 @@ char STA_SSID[CFG_STR_LEN]        = "";
 char STA_PASSWORD[CFG_STR_LEN]    = "";
 char NTP_SERVER_HOST[CFG_STR_LEN] = "pool.ntp.org";
 
+int   BATTERY_ADC_PIN  = -1;      // disabled until configured
+float BATTERY_DIVIDER  = 2.5f;   // 150K/100K divider
+int   BATTERY_FULL_MV  = 6000;   // 4xAA alkaline full
+int   BATTERY_EMPTY_MV = 4400;   // AMS1117 LDO brownout (~3.3V + 1.1V dropout)
+
 static void copyVal(char* dest, size_t destLen, const String& val)
 {
     strncpy(dest, val.c_str(), destLen - 1);
@@ -62,6 +67,16 @@ static void ApplyConfigLine(const String& line, char* section, size_t sectionLen
     {
         if (key == "ssid")          copyVal(STA_SSID, CFG_STR_LEN, val);
         else if (key == "password") copyVal(STA_PASSWORD, CFG_STR_LEN, val);
+    }
+    else if (strcmp(section, "battery") == 0)
+    {
+        #ifdef DEBUG_VERBOSE
+        Serial.printf("Config: battery %s=%s\n", key.c_str(), val.c_str());
+        #endif
+        if (key == "adc_pin")       BATTERY_ADC_PIN  = val.toInt();
+        else if (key == "divider")  BATTERY_DIVIDER  = val.toFloat();
+        else if (key == "full_mv")  BATTERY_FULL_MV  = val.toInt();
+        else if (key == "empty_mv") BATTERY_EMPTY_MV = val.toInt();
     }
     // Other sections (e.g. [ftp], [drivers]) are ignored here.
 }

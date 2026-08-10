@@ -35,6 +35,8 @@ void PrintStations();
 void HandleNTP();
 void OnWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info);
 bool SyncRtcFromNtp(int y);
+int  ReadBatteryPercent();
+void DrawBattery(int y);
 //
 //
 //
@@ -415,6 +417,62 @@ bool SyncRtcFromNtp(int y)
   return ok;
 }
 //
+// Battery charge percent from the ADC (averaged, calibrated mV), mapped from the
+// configured empty/full pack voltages. 0..100.
+//
+int ReadBatteryPercent()
+{
+  uint32_t mv = 0;
+  for (int i = 0; i < 8; i++) mv += analogReadMilliVolts(BATTERY_ADC_PIN);
+  float packMv = (mv / 8.0f) * BATTERY_DIVIDER;
+  int range = BATTERY_FULL_MV - BATTERY_EMPTY_MV;
+  int pct = (range > 0) ? (int)((packMv - BATTERY_EMPTY_MV) * 100.0f / range + 0.5f) : 0;
+  if (pct < 0)   pct = 0;
+  if (pct > 100) pct = 100;
+  return pct;
+}
+//
+// Draw "<pct>% [icon]" centered horizontally on row 'y' (black background).
+// Called from PrintStations on the empty row just below the station list.
+// No-op unless a battery ADC pin is configured in config.ini.
+//
+void DrawBattery(int y)
+{
+  #ifdef DEBUG_VERBOSE
+  Serial.printf("Battery ADC pin %d\n", BATTERY_ADC_PIN);
+  #endif
+  if (BATTERY_ADC_PIN < 0) return;
+  int pct = ReadBatteryPercent();
+  #ifdef DEBUG_VERBOSE
+  Serial.printf("Battery %d%%\n", pct);
+  #endif
+  const int w = 30, h = 14, gap = 6;
+
+  sprintf(outStr, "%d%%", pct);
+  int txtW   = tftDisplay.textWidth(outStr, GFXFF);
+  int groupW = txtW + gap + w + 2;                 // % text + gap + icon + nub
+  int groupX = (tftDisplay.width() - groupW) / 2;  // left edge of the group
+  int xIcon  = groupX + txtW + gap;                // left edge of icon body
+  int rowH   = (fontHeight > h + 2) ? fontHeight : h + 2;
+  int yIcon  = y + (rowH - h) / 2;                 // vertically center icon in the row
+
+  // clear the whole row band so a narrower % (e.g. 7% after 100%) leaves no residue
+  tftDisplay.fillRect(0, y, tftDisplay.width(), rowH, TFT_BLACK);
+
+  // percentage text, left-aligned at the group start
+  tftDisplay.setTextColor(TFT_WHITE, TFT_BLACK);
+  tftDisplay.setTextDatum(TL_DATUM);
+  tftDisplay.drawString(outStr, groupX, y + (rowH - fontHeight) / 2, GFXFF);
+
+  // icon outline + terminal nub
+  tftDisplay.drawRect(xIcon, yIcon, w, h, TFT_WHITE);
+  tftDisplay.fillRect(xIcon + w, yIcon + 4, 2, h - 8, TFT_WHITE);
+  // proportional fill (red <=20%, yellow <=50%, else green)
+  int fillW = (w - 4) * pct / 100;
+  uint16_t col = (pct <= 20) ? TFT_RED : (pct <= 50 ? TFT_YELLOW : TFT_GREEN);
+  if (fillW > 0) tftDisplay.fillRect(xIcon + 2, yIcon + 2, fillW, h - 4, col);
+}
+//
 //
 //
 void YamuraBanner()
@@ -525,5 +583,7 @@ void PrintStations()
     tftDisplay.drawString(outStr, textPosition[0], textPosition[1], GFXFF);
     textPosition[1] += fontHeight;
   }
+  // textPosition[1] now sits on the empty row just below the last station entry
+  DrawBattery(textPosition[1]);  // centered battery indicator, row below the list
   textPosition[1] = initialDisplayY;
 }

@@ -40,6 +40,15 @@ extern char STA_SSID[CFG_STR_LEN];
 extern char STA_PASSWORD[CFG_STR_LEN];
 extern char NTP_SERVER_HOST[CFG_STR_LEN];
 
+// Battery indicator ([battery] in config.ini). BATTERY_ADC_PIN < 0 hides it.
+// Pack voltage = analogReadMilliVolts(pin) * divider; % maps empty_mv..full_mv.
+// Set full/empty for your chemistry (per cell: alkaline ~1550/900 mV, NiMH
+// ~1350/1000 mV) and cell count. Use an ADC1 pin (35/36/39; 34 = light sensor).
+extern int   BATTERY_ADC_PIN;
+extern float BATTERY_DIVIDER;
+extern int   BATTERY_FULL_MV;
+extern int   BATTERY_EMPTY_MV;
+
 // Load /config.ini (or another path) from the SD card, overriding the AP
 // credentials above. Must be called after SD.begin(). Returns true if the file
 // was found and read, false otherwise (defaults remain in effect).

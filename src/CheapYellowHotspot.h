@@ -45,6 +45,9 @@
 // devices associated; a wrongly-dropped device just re-associates. Range 3..3600.
 #define AP_INACTIVE_SEC 300
 
+// Battery indicator settings live in config.ini ([battery]) since they depend on
+// chemistry/cell count and wiring - see Config.h (BATTERY_ADC_PIN etc.).
+
 char outStr[256];
 TFT_eSPI tftDisplay = TFT_eSPI();
 int fontHeight = 0;

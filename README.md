@@ -7,8 +7,10 @@ available.
 
 It also:
 - shows connected stations (IP + RSSI) and the current time on the TFT,
-- keeps time with a **PCF8563 RTC** (seeded from the firmware build time), and
-- serves **NTP** so other devices can sync their clocks from it.
+- keeps time with a **PCF8563 RTC** (seeded from the firmware build time),
+- serves **NTP** so other devices can sync their clocks from it, and
+- optionally shows a **battery gauge** (top-right of the TFT) when a pack-voltage
+  divider is wired to an ADC pin.
 
 ## Hardware
 
@@ -33,6 +35,12 @@ ntp_server=pool.ntp.org   ; used for the RTC bootstrap below
 [station]                 ; optional upstream WiFi, only to set a lost RTC
 ssid=HomeNetwork
 password=hunter2
+
+[battery]                 ; optional TFT battery gauge; adc_pin=-1 disables it
+adc_pin=-1                ; free ADC1 pin the divider feeds (35/36/39)
+divider=2.5               ; (R1+R2)/R2 of the divider (150K/100K)
+full_mv=6000              ; whole-pack mV at 100%
+empty_mv=4000             ; whole-pack mV at 0%
 ```
 
 ### RTC time bootstrap
@@ -44,6 +52,59 @@ network is configured, it briefly joins that internet WiFi, gets the time from
 the access point — **no reboot**. If no station network is set or the sync
 fails, it falls back to the firmware build time. Once the RTC is holding time,
 this step is skipped on subsequent boots.
+
+### Battery gauge
+
+A small battery icon and `NN%` readout appear **centered on the row just below
+the station list**, refreshed each second (green > 50%, yellow ≤ 50%, red ≤ 20%).
+It is **off by default** and only appears once `[battery] adc_pin` points at a
+real pin.
+
+The CYD has **no built-in pack-voltage sense**, so wire it yourself: **BAT+ →
+resistor divider → a free ADC1 pin**. Use **35, 36, or 39** (input-only, free);
+ADC2 pins are unusable while WiFi is running. Size the divider so the pin stays
+**under ~3.3 V at a full pack** — `divider = (R1+R2)/R2`.
+
+This build uses **BAT+ → 150K → pin → 100K → GND** (`divider=2.5`): 6.4 V of
+fresh alkalines maps to ~2.56 V at the pin (clean headroom, no top-end pinning)
+while drawing only **~26 µA**. Because that divider is a high-impedance source
+(~60 kΩ, well above the ADC's ~10 kΩ comfort limit), add a **100 nF–1 µF ceramic
+cap from the ADC pin to GND** — it acts as a charge reservoir so the ADC's
+sample-and-hold reads steadily instead of drooping low. (A low-value pair like
+10K/10K needs no cap but drains ~300 µA.)
+
+The firmware averages several calibrated `analogReadMilliVolts` samples,
+multiplies by `divider`, then maps `empty_mv`→0% and `full_mv`→100%.
+
+Set `full_mv`/`empty_mv` in **whole-pack millivolts** for your chemistry and cell
+count (this build uses 4×AA):
+
+| Pack            | `full_mv` | `empty_mv` | notes                    |
+|-----------------|-----------|------------|--------------------------|
+| 4× alkaline AA  | `6000`    | `4400`     | 1.5 V/cell full          |
+| 4× NiMH AA      | `5400`    | `4400`     | 1.35 V/cell full         |
+| 4× NiCd AA      | `5400`    | `4400`     | same as NiMH             |
+| 4× NiZn AA      | `7200`    | `5200`     | 1.9 → 1.3 V per cell     |
+
+> **What `empty_mv` represents.** It's the whole-pack voltage the gauge shows as
+> 0% — set it to whichever floor comes *first*: the battery's usable-discharge
+> cutoff (~1.0 V/cell) **or** the point your power regulator can no longer hold
+> 3.3 V. The stock CYD uses an **AMS1117 LDO (~1.1 V dropout)**, so it browns out
+> when the pack sags to **~4.4 V** — above a 1.0 V/cell cutoff. That's why the
+> alkaline/NiMH/NiCd rows use `4400`: 0% then means "about to cut out," not
+> "cells fully flat." NiZn's 1.3 V/cell floor (5200) is already above brownout,
+> so it keeps its chemistry value. Powering through a **buck converter** instead
+> (holds 3.3 V to a lower input)? Drop `empty_mv` toward the ~4000 chemistry
+> floor. Note the 3.3 V rail is the regulator's *output* — downstream of the
+> pack — so it never equals `empty_mv` directly.
+
+> **NiZn needs a bigger divider.** A fresh 4× NiZn pack is ~7.6 V, which is
+> ~3.04 V at the pin with `divider=2.5` — right at the ADC ceiling. Use
+> **200K/100K (`divider=3.0`)** for NiZn to keep headroom.
+>
+> **Don't gauge "1.5 V" regulated lithium AAs** (TENAVOLTS, EBL 1.5 V, etc.).
+> Their internal buck converter holds the output flat until the cell is spent,
+> then drops off a cliff — the gauge would read ~100% right up until they quit.
 
 ## Networking / fixed IP for the FTP-server host
 
