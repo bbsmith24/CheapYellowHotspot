@@ -54,8 +54,20 @@ static void ApplyConfigLine(const String& line, char* section, size_t sectionLen
 
     if (strcmp(section, "wifi") == 0)
     {
-        if (key == "ssid")          copyVal(AP_SSID, CFG_STR_LEN, val);
-        else if (key == "password") copyVal(AP_PASSWORD, CFG_STR_LEN, val);
+        if (key == "ssid")          
+        {
+            copyVal(AP_SSID, CFG_STR_LEN, val);
+            #ifdef DEBUG_VERBOSE
+            Serial.printf("Config: AP SSID=%s\n", AP_SSID);
+            #endif
+        }
+        else if (key == "password") 
+        {
+            copyVal(AP_PASSWORD, CFG_STR_LEN, val);
+            #ifdef DEBUG_VERBOSE
+            Serial.printf("Config: AP Password=%s\n", AP_PASSWORD);
+            #endif
+        }
     }
     else if (strcmp(section, "time") == 0)
     {
@@ -65,8 +77,20 @@ static void ApplyConfigLine(const String& line, char* section, size_t sectionLen
     }
     else if (strcmp(section, "station") == 0)
     {
-        if (key == "ssid")          copyVal(STA_SSID, CFG_STR_LEN, val);
-        else if (key == "password") copyVal(STA_PASSWORD, CFG_STR_LEN, val);
+        if (key == "ssid") 
+        {
+          copyVal(STA_SSID, CFG_STR_LEN, val);
+          #ifdef DEBUG_VERBOSE
+          Serial.printf("Config: station SSID=%s\n", STA_SSID);
+          #endif
+        }
+        else if (key == "password") 
+        { 
+            copyVal(STA_PASSWORD, CFG_STR_LEN, val);
+            #ifdef DEBUG_VERBOSE
+            Serial.printf("Config: station Password=%s\n", STA_PASSWORD);
+            #endif
+        }
     }
     else if (strcmp(section, "battery") == 0)
     {

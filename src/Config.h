@@ -3,6 +3,14 @@
 
 #include <Arduino.h>
 
+// Project-wide debug verbosity. Defined here (not in CheapYellowHotspot.h) so
+// Config.cpp - which includes only Config.h - sees it too; otherwise its
+// #ifdef DEBUG_VERBOSE blocks would silently never compile. Uncomment to enable
+// verbose Serial logging. NOTE: verbose output prints AP/station credentials in
+// plaintext - leave off except when actively debugging.
+//#define DEBUG_VERBOSE
+//#define DEBUG_EXTRA_VERBOSE
+
 // Runtime configuration for the Cheap Yellow Hotspot.
 //
 // The access-point credentials below are compiled-in defaults. If a /config.ini

@@ -15,8 +15,8 @@
 #include <esp_netif.h>
 #include "RTClib.h"              // RTC library for ESP32, provides time for NTP server
 
-//#define DEBUG_VERBOSE
-//#define DEBUG_EXTRA_VERBOSE
+// DEBUG_VERBOSE / DEBUG_EXTRA_VERBOSE now live in Config.h so both this file and
+// Config.cpp see them (Config.cpp does not include this header).
 
 // SD card chip-select pin. The SD reader shares the TFT SPI bus (SCLK 18,
 // MOSI 23, MISO 19); only its CS differs. VERIFY this for your module - 5 is the

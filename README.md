@@ -55,8 +55,9 @@ this step is skipped on subsequent boots.
 
 ### Battery gauge
 
-A small battery icon and `NN%` readout appear **centered on the row just below
-the station list**, refreshed each second (green > 50%, yellow ≤ 50%, red ≤ 20%).
+A battery icon with the pack **voltage and `NN%`** readout (e.g. `5.42V 73%`)
+appears **centered on the row just below the station list**, refreshed each
+second (green > 50%, yellow ≤ 50%, red ≤ 20%).
 It is **off by default** and only appears once `[battery] adc_pin` points at a
 real pin.
 

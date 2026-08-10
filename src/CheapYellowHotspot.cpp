@@ -35,7 +35,8 @@ void PrintStations();
 void HandleNTP();
 void OnWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info);
 bool SyncRtcFromNtp(int y);
-int  ReadBatteryPercent();
+int  ReadBatteryMv();
+int  BatteryPercent(int packMv);
 void DrawBattery(int y);
 //
 //
@@ -166,6 +167,9 @@ void setup()
     log_e("Soft AP creation failed.");
     while (1);
   }
+  #ifdef DEBUG_VERBOSE
+  Serial.printf("AP SSID=>%s<= PASS=>%s<=\n", AP_SSID, AP_PASSWORD);
+  #endif
 
   // Keep the AP radio fully active (no modem sleep) so it forwards sustained
   // client-to-client transfers (e.g. logger -> FTP host) more reliably.
@@ -357,6 +361,9 @@ bool SyncRtcFromNtp(int y)
   Serial.print("Time sync: connecting to ");
   Serial.println(STA_SSID);
 
+  #ifdef DEBUG_VERBOSE
+  Serial.printf("Time sync: WiFi SSID=>%s<= PASS=>%s<= \n", STA_SSID, STA_PASSWORD);
+  #endif
   WiFi.mode(WIFI_STA);
   WiFi.begin(STA_SSID, STA_PASSWORD);
   unsigned long start = millis();
@@ -417,14 +424,20 @@ bool SyncRtcFromNtp(int y)
   return ok;
 }
 //
-// Battery charge percent from the ADC (averaged, calibrated mV), mapped from the
-// configured empty/full pack voltages. 0..100.
+// Averaged, calibrated WHOLE-PACK millivolts from the ADC (after the divider).
 //
-int ReadBatteryPercent()
+int ReadBatteryMv()
 {
   uint32_t mv = 0;
   for (int i = 0; i < 8; i++) mv += analogReadMilliVolts(BATTERY_ADC_PIN);
-  float packMv = (mv / 8.0f) * BATTERY_DIVIDER;
+  return (int)((mv / 8.0f) * BATTERY_DIVIDER + 0.5f);
+}
+//
+// Map pack millivolts to charge percent using the configured empty/full range.
+// 0..100.
+//
+int BatteryPercent(int packMv)
+{
   int range = BATTERY_FULL_MV - BATTERY_EMPTY_MV;
   int pct = (range > 0) ? (int)((packMv - BATTERY_EMPTY_MV) * 100.0f / range + 0.5f) : 0;
   if (pct < 0)   pct = 0;
@@ -432,7 +445,7 @@ int ReadBatteryPercent()
   return pct;
 }
 //
-// Draw "<pct>% [icon]" centered horizontally on row 'y' (black background).
+// Draw "<v>V <pct>% [icon]" centered horizontally on row 'y' (black background).
 // Called from PrintStations on the empty row just below the station list.
 // No-op unless a battery ADC pin is configured in config.ini.
 //
@@ -442,13 +455,14 @@ void DrawBattery(int y)
   Serial.printf("Battery ADC pin %d\n", BATTERY_ADC_PIN);
   #endif
   if (BATTERY_ADC_PIN < 0) return;
-  int pct = ReadBatteryPercent();
+  int packMv = ReadBatteryMv();
+  int pct    = BatteryPercent(packMv);
   #ifdef DEBUG_VERBOSE
-  Serial.printf("Battery %d%%\n", pct);
+  Serial.printf("Battery %d mV -> %d%%\n", packMv, pct);
   #endif
   const int w = 30, h = 14, gap = 6;
 
-  sprintf(outStr, "%d%%", pct);
+  sprintf(outStr, "%.2fV %d%%", packMv / 1000.0f, pct);
   int txtW   = tftDisplay.textWidth(outStr, GFXFF);
   int groupW = txtW + gap + w + 2;                 // % text + gap + icon + nub
   int groupX = (tftDisplay.width() - groupW) / 2;  // left edge of the group
