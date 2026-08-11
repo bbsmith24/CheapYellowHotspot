@@ -107,6 +107,48 @@ count (this build uses 4×AA):
 > Their internal buck converter holds the output flat until the cell is spent,
 > then drops off a cliff — the gauge would read ~100% right up until they quit.
 
+### Reverse-polarity protection (P-FET)
+
+A series Schottky diode works but wastes ~0.3 V — costly on a battery, and it
+raises the voltage at which the LDO browns out. A **P-channel MOSFET high-side
+"ideal diode"** gives the same protection at ~0 V drop:
+
+```
+ BATT+ ──[ D ]  Q1  [ S ]──┬──── VIN  (ESP32 board)
+              (P-channel)  │
+                 [ G ]     C1  100µF  (optional bulk)
+                   │       │
+                  R1 100k  │
+                   │       │
+ BATT- ────────────┴───────┴──── GND  (ESP32 board)
+```
+
+**Orientation matters:** Drain → BATT+, Source → load (VIN). That points the body
+diode in the normal-current direction (it conducts on first connect, then the
+channel enhances and takes over at near-zero drop). In reverse polarity the body
+diode blocks *and* Vgs goes the wrong way, so the FET stays off.
+
+| Part | Value | Notes |
+|------|-------|-------|
+| **Q1** | **DMG3415U** (preferred) or **AO3401A** | P-ch, SOT-23, logic-level. Vds −20/−30 V, Rds(on) ~35–85 mΩ, Id ~−4 A |
+| **R1** | **100 kΩ**, gate → BATT− | Holds the gate at ground so the FET turns on; draws ~no steady current |
+| Gate Zener | **not needed** for 4×AA | Vgs tops out ~6.4 V, far under the FET's ±12–20 V limit. Add a 10–12 V gate-source Zener only if VBAT can exceed ~12 V |
+| **C1** | 100 µF ‖ 0.1 µF across VIN→GND | Optional but recommended — rides out WiFi-TX current spikes on battery |
+
+At ~500 mA peak the drop is ~500 mA × ~50 mΩ ≈ **25 mV** (vs ~300 mV for a
+Schottky), reclaiming ~0.28 V of headroom. Vds ≥ 20 V blocks the full reverse
+voltage with margin, and the low threshold keeps it fully on even as the pack
+sags to ~4 V.
+
+**With the P-FET, the divider still taps raw BATT+** (ahead of Q1), so the gauge
+reads true battery voltage — and because the FET drop is ~0, `empty_mv` uses the
+~4.4 V LDO-brownout figure directly (no diode Vf to add on top, unlike a series
+Schottky which needs ~+0.3 V).
+
+> This protects against **reverse polarity**, not reverse *current* back-feed
+> (e.g. USB and battery both live at once). For true USB/battery source-ORing you
+> need a two-FET or load-switch-IC arrangement instead.
+
 ## Networking / fixed IP for the FTP-server host
 
 The hotspot runs the DHCP server for its network. Its own address is
